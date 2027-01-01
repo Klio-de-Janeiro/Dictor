@@ -7,9 +7,12 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
+import android.util.AtomicFile
+import android.util.Log
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 internal object RecordingStore {
     const val DEFAULT_FOLDER = "Music/Dictor"
@@ -68,11 +71,23 @@ internal object RecordingStore {
         context: Context,
         file: File,
         folder: Uri?,
+        exportRevisions: Map<ExportRoute, String>,
         fallback: () -> Unit,
         warning: (Exception) -> Unit,
     ) {
         publisher.execute {
             try {
+                if (exportRevisions.isNotEmpty()) runCatching {
+                    val receipt = exportReceipt(file)
+                    val stream = receipt.startWrite()
+                    try {
+                        stream.write(JSONObject(exportRevisions.mapKeys { it.key.name }).toString().encodeToByteArray())
+                        receipt.finishWrite(stream)
+                    } catch (error: Exception) {
+                        receipt.failWrite(stream)
+                        Log.w("Dictor", "Не удалось записать очередь автоэкспорта")
+                    }
+                }.onFailure { Log.w("Dictor", "Не удалось открыть очередь автоэкспорта") }
                 publish(context, file, folder, fallback)
             } catch (error: Exception) {
                 warning(error)
@@ -120,6 +135,30 @@ internal object RecordingStore {
         }
     }
 
+    fun copyToFolder(context: Context, clips: List<Clip>, folder: Uri): Int {
+        val resolver = context.contentResolver
+        val parent = treeDocument(folder)
+        val names = documentFiles(context, folder).mapTo(mutableSetOf()) { it.name.lowercase() }
+        var saved = 0
+        for (clip in clips) {
+            runCatching {
+                val base = clip.name.dropLast(4)
+                var name = clip.name
+                var number = 2
+                while (!names.add(name.lowercase())) name = "$base (${number++}).wav"
+                val copy = checkNotNull(DocumentsContract.createDocument(resolver, parent, WAV, name))
+                try {
+                    export(context, clip.uri, copy)
+                    saved++
+                } catch (error: Exception) {
+                    if (copy != clip.uri) runCatching { DocumentsContract.deleteDocument(resolver, copy) }
+                    throw error
+                }
+            }
+        }
+        return saved
+    }
+
     private fun mediaFiles(context: Context): List<Clip> {
         val fields = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.SIZE)
@@ -160,25 +199,41 @@ internal object RecordingStore {
         }
     }
 
+    private fun exportReceipt(file: File) = AtomicFile(File(file.path + ".export"))
+
     private fun publish(context: Context, file: File, folder: Uri?, fallback: () -> Unit) {
         if (!file.exists()) return
         val receipt = File(file.path + ".target")
-        if (folder == null) {
+        val uri = if (folder == null) {
             publishDefault(context, file)
         } else {
             try {
                 publishToFolder(context, file, folder, receipt)
             } catch (error: Exception) {
-                publishDefault(context, file)
-                fallback()
+                publishDefault(context, file).also { fallback() }
+            }
+        }
+        val export = exportReceipt(file)
+        if (export.baseFile.exists()) {
+            try {
+                val json = JSONObject(export.readFully().decodeToString())
+                val revisions = ExportRoute.entries.mapNotNull { route ->
+                    json.optString(route.name).takeIf(String::isNotEmpty)?.let { route to it }
+                }.toMap()
+                AutoExport.enqueue(context, uri, file.name, file.length(), revisions)
+            } catch (_: Exception) {
+                Log.w("Dictor", "Не удалось поставить WAV в очередь автоэкспорта")
+                return
             }
         }
         check(file.delete()) { "Не удалось убрать временный файл" }
+        export.delete()
         receipt.delete()
     }
 
-    private fun publishToFolder(context: Context, file: File, folder: Uri, receipt: File) {
-        if (documentFiles(context, folder).any { it.name == file.name && it.size == file.length() }) return
+    private fun publishToFolder(context: Context, file: File, folder: Uri, receipt: File): Uri {
+        documentFiles(context, folder).firstOrNull { it.name == file.name && it.size == file.length() }
+            ?.let { return it.uri }
         val resolver = context.contentResolver
         val previous = receipt.takeIf(File::isFile)?.readText()?.takeIf(String::isNotBlank)?.let(Uri::parse)
         val uri = previous ?: checkNotNull(DocumentsContract.createDocument(resolver, treeDocument(folder), WAV, file.name)) {
@@ -192,18 +247,20 @@ internal object RecordingStore {
             if (runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)) receipt.delete()
             throw error
         }
+        return uri
     }
 
     @Suppress("DEPRECATION")
-    private fun publishDefault(context: Context, file: File) {
+    private fun publishDefault(context: Context, file: File): Uri {
         val resolver = context.contentResolver
         val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.IS_PENDING)
         val filter = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} = ?"
         resolver.query(MediaStore.setIncludePending(collection), columns, filter,
             arrayOf(file.name, PUBLIC_FOLDER), null)?.use { entries ->
             while (entries.moveToNext()) {
-                if (entries.getInt(1) == 0) return
-                resolver.delete(ContentUris.withAppendedId(collection, entries.getLong(0)), null, null)
+                val uri = ContentUris.withAppendedId(collection, entries.getLong(0))
+                if (entries.getInt(1) == 0) return uri
+                resolver.delete(uri, null, null)
             }
         }
         val values = ContentValues().apply {
@@ -223,5 +280,6 @@ internal object RecordingStore {
             runCatching { resolver.delete(uri, null, null) }
             throw error
         }
+        return uri
     }
 }

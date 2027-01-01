@@ -107,6 +107,10 @@ internal class RecordingService : Service() {
             val preferences = Preferences(this)
             val destination = preferences.destination
             val voiceSettings = preferences.voice()
+            val export = ExportPreferences(this)
+            val exportRevisions = ExportRoute.entries.mapNotNull { route ->
+                export.revision(route)?.let { route to it }
+            }.toMap()
             val directory = RecordingStore.prepare(this, destination)
             RecordingStore.recoverInBackground(applicationContext, fallback, ::fail)
             vad = if (voice) Silero(this, voiceSettings.threshold) else null
@@ -123,7 +127,7 @@ internal class RecordingService : Service() {
                 if (voice) show(Phase.WAITING, "Жду речь")
                 writer = thread(name = "Dictor WAV") {
                     val segments = Segments(directory, voice,
-                        { file -> RecordingStore.enqueue(applicationContext, file, destination, fallback, ::fail) },
+                        { file -> RecordingStore.enqueue(applicationContext, file, destination, exportRevisions, fallback, ::fail) },
                         { saving ->
                             if (saving) show(Phase.RECORDING, "Идёт запись")
                             else show(Phase.WAITING, "Жду речь")

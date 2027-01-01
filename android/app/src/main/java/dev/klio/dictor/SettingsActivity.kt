@@ -2,8 +2,13 @@ package dev.klio.dictor
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.StateListDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
@@ -12,15 +17,23 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import android.text.InputType
 import android.view.View
+import android.view.Gravity
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckedTextView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.lifecycle.Observer
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import dev.klio.dictor.DictorColors.accent as ACCENT
 import dev.klio.dictor.DictorColors.background as BG
+import dev.klio.dictor.DictorColors.blue as BLUE
 import dev.klio.dictor.DictorColors.border as BORDER
 import dev.klio.dictor.DictorColors.inset as INSET
 import dev.klio.dictor.DictorColors.panel as PANEL
@@ -30,6 +43,12 @@ import java.util.concurrent.Executors
 
 class SettingsActivity : Activity() {
     private lateinit var preferences: Preferences
+    private lateinit var exportPreferences: ExportPreferences
+    private val work by lazy { WorkManager.getInstance(this) }
+    private val exportWork by lazy { work.getWorkInfosByTagLiveData(AutoExport.TAG) }
+    private val exportObserver = Observer<List<WorkInfo>> { updateExportStatus(it) }
+    private val exportStatuses = mutableMapOf<ExportRoute, TextView>()
+    private val exportButtons = mutableMapOf<ExportRoute, Button>()
     private lateinit var library: LinearLayout
     private lateinit var settings: ScrollView
     private lateinit var list: ListView
@@ -40,15 +59,17 @@ class SettingsActivity : Activity() {
     private lateinit var play: Button
     private lateinit var stop: Button
     private lateinit var export: Button
+    private lateinit var selectAll: Button
     private lateinit var transcript: Button
     private lateinit var libraryTab: Button
     private lateinit var settingsTab: Button
     private lateinit var voiceInputs: List<EditText>
     private var records = emptyList<RecordingStore.Clip>()
-    private var selected: RecordingStore.Clip? = null
+    private val selectedUris = mutableSetOf<Uri>()
+    private val selected get() = selectedUris.singleOrNull()?.let { uri -> records.firstOrNull { it.uri == uri } }
     private var alternateTab = false
     private var audio: MediaPlayer? = null
-    private var exportSource: Uri? = null
+    private var pendingCopies = emptyList<RecordingStore.Clip>()
     private var exportTextName: String? = null
     private var exporting = false
     private val io = Executors.newSingleThreadExecutor()
@@ -56,12 +77,17 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preferences = Preferences(this)
+        exportPreferences = ExportPreferences(this)
         window.statusBarColor = BG
         window.navigationBarColor = BG
-        exportSource = savedInstanceState?.getString("exportSource")?.let(Uri::parse)
+        selectedUris.addAll(savedInstanceState?.getStringArrayList("selected").orEmpty().map(Uri::parse))
+        pendingCopies = savedInstanceState?.getStringArrayList("copyUris").orEmpty().zip(
+            savedInstanceState?.getStringArrayList("copyNames").orEmpty()
+        ).map { (uri, name) -> RecordingStore.Clip(Uri.parse(uri), name, 0) }
         exportTextName = savedInstanceState?.getString("exportTextName")
 
-        val page = column().apply {
+        val root = column().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(BG)
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnApplyWindowInsetsListener { view, insets ->
@@ -72,7 +98,10 @@ class SettingsActivity : Activity() {
                 insets
             }
         }
-        setContentView(page)
+        setContentView(root)
+        val page = column()
+        root.addView(page, LinearLayout.LayoutParams(
+            if (resources.configuration.screenWidthDp > 760) dp(700) else -1, -1))
         page.addView(button("‹  Dictor") { finish() },
             LinearLayout.LayoutParams(-2, dp(54)).apply { bottomMargin = dp(10) })
         val tabs = LinearLayout(this).apply {
@@ -80,7 +109,7 @@ class SettingsActivity : Activity() {
             background = surface(INSET, 9)
         }
         libraryTab = weightedButton(tabs, "Записи") { showTab(false) }
-        settingsTab = weightedButton(tabs, "Папка и Silero") { showTab(true) }
+        settingsTab = weightedButton(tabs, "Настройки") { showTab(true) }
         page.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         library = createLibrary()
         settings = createSettings()
@@ -93,13 +122,18 @@ class SettingsActivity : Activity() {
     private fun createLibrary() = column().apply {
         activeFolder = label("", 14)
         addView(activeFolder)
+        val selectionActions = LinearLayout(this@SettingsActivity)
+        selectAll = weightedButton(selectionActions, "Выбрать все", ::toggleAll)
+        weightedButton(selectionActions, "Обновить", ::refresh)
+        addView(selectionActions, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         list = ListView(this@SettingsActivity).apply {
-            choiceMode = ListView.CHOICE_MODE_SINGLE
+            choiceMode = ListView.CHOICE_MODE_MULTIPLE
             background = surface(INSET, 8, BORDER)
             setPadding(dp(4), dp(4), dp(4), dp(4))
             setOnItemClickListener { _, _, position, _ ->
-                selected = records.getOrNull(position)
-                fileMessage.text = selected?.name.orEmpty()
+                val uri = records[position].uri
+                if (isItemChecked(position)) selectedUris.add(uri) else selectedUris.remove(uri)
+                fileMessage.text = ""
                 updateButtons()
             }
         }
@@ -107,12 +141,10 @@ class SettingsActivity : Activity() {
         val actions = LinearLayout(this@SettingsActivity)
         play = weightedButton(actions, "Слушать", ::playRecording)
         stop = weightedButton(actions, "Стоп", ::stopPlayback)
-        export = weightedButton(actions, "Экспорт WAV", ::chooseExport)
-        addView(actions, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
-        val libraryActions = LinearLayout(this@SettingsActivity)
-        transcript = weightedButton(libraryActions, "Текст", ::showTranscript)
-        weightedButton(libraryActions, "Обновить", ::refresh)
-        addView(libraryActions)
+        transcript = weightedButton(actions, "Текст", ::showTranscript)
+        addView(actions, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        export = button("Экспорт WAV", ::chooseExport).apply { tintSurface(BLUE, 8, ACCENT) }
+        addView(export, LinearLayout.LayoutParams(-1, -2))
         fileMessage = label("", 14).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         addView(fileMessage)
         updateButtons()
@@ -120,6 +152,17 @@ class SettingsActivity : Activity() {
 
     private fun createSettings() = ScrollView(this).apply {
         addView(column().apply {
+            addView(label("Автоэкспорт WAV", 19, true))
+            addView(label("Отправляет новые WAV после сохранения. Без сети файлы ждут отправки.", 14))
+            for (route in ExportRoute.entries) {
+                val configure = button(route.title) { configureExport(route) }
+                exportButtons[route] = configure
+                addView(configure, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                val status = label("", 14).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+                exportStatuses[route] = status
+                addView(status)
+            }
+            updateExportStatus(emptyList())
             addView(label("Папка сохранения", 19, true))
             folder = label("", 16)
             addView(folder)
@@ -172,12 +215,20 @@ class SettingsActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("settings", alternateTab)
-        outState.putString("exportSource", exportSource?.toString())
+        outState.putStringArrayList("selected", ArrayList(selectedUris.map(Uri::toString)))
+        outState.putStringArrayList("copyUris", ArrayList(pendingCopies.map { it.uri.toString() }))
+        outState.putStringArrayList("copyNames", ArrayList(pendingCopies.map { it.name }))
         outState.putString("exportTextName", exportTextName)
         super.onSaveInstanceState(outState)
     }
 
+    override fun onStart() {
+        super.onStart()
+        exportWork.observeForever(exportObserver)
+    }
+
     override fun onStop() {
+        exportWork.removeObserver(exportObserver)
         stopPlayback()
         super.onStop()
     }
@@ -191,26 +242,195 @@ class SettingsActivity : Activity() {
         val result = RecordingStore.library(applicationContext)
         runOnUiThread {
             if (!isDestroyed) {
-                val old = selected?.uri
                 records = result.clips
-                selected = records.firstOrNull { it.uri == old }
-                list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_activated_1, records.map { it.name })
-                selected?.let { list.setItemChecked(records.indexOf(it), true) }
+                selectedUris.retainAll(records.map { it.uri }.toSet())
+                list.clearChoices()
+                list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_multiple_choice,
+                    records.map { it.name }) {
+                    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                        (super.getView(position, convertView, parent) as CheckedTextView).apply {
+                            checkMarkTintList = ColorStateList.valueOf(ACCENT)
+                            if (convertView == null) {
+                                background = StateListDrawable().apply {
+                                    addState(intArrayOf(android.R.attr.state_checked), surface(SELECTED, 5))
+                                    addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+                                }
+                            }
+                            setTextColor(TEXT)
+                            textSize = 14f
+                            minHeight = dp(50)
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                        }
+                }
+                applyChecks()
                 fileMessage.text = when {
                     result.unavailableFolders -> "Одна из папок недоступна. Выберите её снова для доступа."
                     records.isEmpty() -> "Сохранённых записей пока нет."
-                    else -> "Выберите запись для прослушивания или экспорта."
+                    else -> ""
                 }
                 updateButtons()
             }
         }
     }
 
+    private fun applyChecks() {
+        records.forEachIndexed { index, clip -> list.setItemChecked(index, clip.uri in selectedUris) }
+        for (index in 0 until list.childCount) {
+            (list.getChildAt(index) as? CheckedTextView)?.isChecked = list.isItemChecked(list.firstVisiblePosition + index)
+        }
+    }
+
+    private fun toggleAll() {
+        if (selectedUris.size == records.size) selectedUris.clear()
+        else selectedUris.addAll(records.map { it.uri })
+        applyChecks()
+        fileMessage.text = ""
+        updateButtons()
+    }
+
     private fun updateButtons() {
+        selectAll.isEnabled = records.isNotEmpty()
+        selectAll.text = if (records.isNotEmpty() && selectedUris.size == records.size) "Снять выбор" else "Выбрать все"
         play.isEnabled = selected != null
         stop.isEnabled = audio != null
-        export.isEnabled = selected != null && !exporting
+        val count = selectedUris.size
+        export.text = if (count > 0) "Экспорт WAV ($count)" else "Экспорт WAV"
+        export.isEnabled = count > 0 && !exporting
         transcript.isEnabled = selected?.let { transcriptFile(this, it.name).isFile } == true && !exporting
+    }
+
+    private fun updateExportStatus(jobs: List<WorkInfo>) {
+        for (route in ExportRoute.entries) {
+            val revision = exportPreferences.revision(route)
+            exportButtons[route]?.text = route.title
+            val related = jobs.filter { revision in it.tags }
+            val pending = related.count { !it.state.isFinished }
+            val failures = related.filter { it.state == WorkInfo.State.FAILED }
+            val sent = related.count { it.state == WorkInfo.State.SUCCEEDED }
+            exportStatuses[route]?.text = when {
+                revision == null -> "Выключено"
+                else -> buildList {
+                    if (pending > 0) add("В очереди $pending")
+                    if (sent > 0) add("Отправлено $sent")
+                    if (failures.isNotEmpty()) {
+                        add("Ошибок ${failures.size}. ${failures.last().outputData.getString(AutoExport.ERROR).orEmpty()}")
+                    }
+                    if (isEmpty()) add("Ждёт новых записей")
+                }.joinToString("\n")
+            }
+        }
+    }
+
+    private fun configureExport(route: ExportRoute) {
+        val revision = exportPreferences.revision(route)
+        val saved = revision?.let { runCatching { exportPreferences.fields(route, it) }.getOrNull() }
+        val fieldNames = when (route) {
+            ExportRoute.TELEGRAM -> listOf("Токен бота", "Chat ID или @имя канала")
+            ExportRoute.EMAIL -> listOf("Сервер SMTP", "Порт TLS", "Адрес отправителя",
+                "Пароль приложения", "Адрес получателя")
+        }
+        val placeholders = when (route) {
+            ExportRoute.TELEGRAM -> listOf("", "")
+            ExportRoute.EMAIL -> listOf("smtp.gmail.com", "465 или 587", "you@example.com", "", "archive@example.com")
+        }
+        val fields = mutableListOf<EditText>()
+        val content = ScrollView(this).apply {
+            addView(column().apply {
+                setPadding(dp(18), 0, dp(18), dp(10))
+                isFocusableInTouchMode = true
+                val info = when (route) {
+                    ExportRoute.TELEGRAM -> "Создайте бота в @BotFather и нажмите Start в чате с ним. В группе или канале добавьте бота и отправьте туда сообщение."
+                    ExportRoute.EMAIL -> "Используйте SMTP и пароль приложения вашего почтового сервиса. На каждую запись придёт письмо с WAV."
+                }
+                addView(label(info, 14))
+                fieldNames.forEachIndexed { index, title ->
+                    val secret = route == ExportRoute.TELEGRAM && index == 0 || route == ExportRoute.EMAIL && index == 3
+                    val field = EditText(this@SettingsActivity).apply {
+                        id = View.generateViewId()
+                        inputType = when {
+                            secret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                            route == ExportRoute.EMAIL && index == 1 -> InputType.TYPE_CLASS_NUMBER
+                            route == ExportRoute.EMAIL && index in listOf(2, 4) ->
+                                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                        }
+                        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                        setSingleLine()
+                        setText(saved?.getOrNull(index) ?: if (route == ExportRoute.EMAIL && index == 1) "465" else "")
+                        hint = placeholders[index]
+                        setTextColor(TEXT)
+                    }
+                    addView(label(title, 14).apply { labelFor = field.id })
+                    addView(field, LinearLayout.LayoutParams(-1, dp(48)))
+                    fields.add(field)
+                }
+            })
+        }
+        val form = content.getChildAt(0) as LinearLayout
+        val message = label("", 14).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (route == ExportRoute.TELEGRAM) "Отправка в Telegram" else "Отправка на почту")
+            .setView(content)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton(if (revision == null) "Включить" else "Сохранить", null)
+        if (revision != null) builder.setNeutralButton("Выключить", null)
+        val dialog = builder.create()
+        fun change(values: List<String>?) {
+            try {
+                values?.let { ExportTransport.validate(route, it) }
+                if (values != saved || values == null) {
+                    exportPreferences.save(route, values)
+                    if (revision != null) work.cancelAllWorkByTag(revision)
+                }
+                updateExportStatus(exportWork.value.orEmpty())
+                dialog.dismiss()
+            } catch (error: IllegalArgumentException) {
+                message.text = error.message
+                content.post { content.fullScroll(View.FOCUS_DOWN) }
+            } catch (_: Exception) {
+                message.text = "Не удалось сохранить настройки автоэкспорта"
+                content.post { content.fullScroll(View.FOCUS_DOWN) }
+            }
+        }
+        if (route == ExportRoute.TELEGRAM) {
+            form.addView(button("Найти чат") { findTelegramChat(dialog, fields[0], fields[1], message) })
+        }
+        form.addView(message)
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            change(fields.map { it.text.toString().trim() })
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { change(null) }
+    }
+
+    private fun findTelegramChat(dialog: AlertDialog, tokenField: EditText, chatField: EditText, message: TextView) {
+        val token = tokenField.text.toString().trim()
+        message.text = "Ищу чаты…"
+        io.execute {
+            val result = runCatching { ExportTransport.telegramChats(token) }
+            runOnUiThread {
+                if (isDestroyed || !dialog.isShowing || token != tokenField.text.toString().trim()) return@runOnUiThread
+                result.onSuccess { chats ->
+                    if (chats.isEmpty()) {
+                        message.text = "Чаты не найдены. Нажмите Start или напишите боту, затем повторите поиск."
+                    } else {
+                        message.text = ""
+                        AlertDialog.Builder(this).setTitle("Куда отправлять WAV?")
+                            .setItems(chats.map { "${it.title} (${it.id})" }.toTypedArray()) { _, index ->
+                                chatField.setText(chats[index].id)
+                            }
+                            .setNegativeButton("Отмена", null)
+                            .show()
+                    }
+                }.onFailure { error ->
+                    message.text = when (error) {
+                        is IllegalArgumentException, is DeliveryRejected -> error.message
+                        else -> "Не удалось подключиться к Telegram"
+                    }
+                }
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -283,12 +503,38 @@ class SettingsActivity : Activity() {
         startActivityForResult(picker, PICK_FOLDER)
     }
 
-    @Suppress("DEPRECATION")
     private fun chooseExport() {
-        val clip = selected ?: return
-        exportSource = clip.uri
-        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("audio/wav").putExtra(Intent.EXTRA_TITLE, clip.name), EXPORT_FILE)
+        val clips = records.filter { it.uri in selectedUris }
+        if (clips.isEmpty()) return
+        AlertDialog.Builder(this).setTitle("Экспорт WAV (${clips.size})")
+            .setItems(arrayOf("Поделиться", "Сохранить в папку")) { _, choice ->
+                if (choice == 0) share(clips) else pickCopyFolder(clips)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun share(clips: List<RecordingStore.Clip>) {
+        val uris = ArrayList(clips.map { it.uri })
+        val clip = ClipData("Dictor WAV", arrayOf("audio/wav"), ClipData.Item(uris.first()))
+        uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first())
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        }
+        intent.type = "audio/wav"
+        intent.clipData = clip
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { startActivity(Intent.createChooser(intent, "Поделиться WAV")) }
+            .onFailure { fileMessage.text = "Не удалось открыть меню отправки." }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickCopyFolder(clips: List<RecordingStore.Clip>) {
+        pendingCopies = clips
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(ACCESS), EXPORT_FOLDER)
     }
 
     @Deprecated("Native Activity result for system document pickers")
@@ -298,11 +544,12 @@ class SettingsActivity : Activity() {
         val uri = if (resultCode == RESULT_OK) data?.data else null
         when (requestCode) {
             PICK_FOLDER -> if (uri != null && data != null) saveFolder(uri, data.flags)
-            EXPORT_FILE -> {
-                val source = exportSource
-                exportSource = null
-                if (source != null && uri != null) exportFile("WAV") {
-                    RecordingStore.export(applicationContext, source, uri)
+            EXPORT_FOLDER -> {
+                val clips = pendingCopies
+                pendingCopies = emptyList()
+                if (clips.isNotEmpty() && uri != null) exportFile("WAV") {
+                    val saved = RecordingStore.copyToFolder(applicationContext, clips, uri)
+                    "Сохранено WAV $saved из ${clips.size}."
                 }
             }
             EXPORT_TEXT -> {
@@ -311,6 +558,7 @@ class SettingsActivity : Activity() {
                 if (name != null && uri != null) exportFile("TXT") {
                     val output = checkNotNull(contentResolver.openOutputStream(uri, "wt"))
                     output.use { stream -> transcriptFile(applicationContext, name).inputStream().use { it.copyTo(stream) } }
+                    "TXT экспортирован."
                 }
             }
         }
@@ -334,7 +582,7 @@ class SettingsActivity : Activity() {
         }.onFailure { settingsMessage.text = it.message ?: "Не удалось сохранить папку" }
     }
 
-    private fun exportFile(kind: String, copy: () -> Unit) {
+    private fun exportFile(kind: String, copy: () -> String) {
         exporting = true
         updateButtons()
         fileMessage.text = "Экспортирую $kind…"
@@ -344,7 +592,7 @@ class SettingsActivity : Activity() {
                 if (!isDestroyed) {
                     exporting = false
                     updateButtons()
-                    fileMessage.text = result.fold({ "$kind экспортирован." }, { "Ошибка экспорта. ${it.message.orEmpty()}" })
+                    fileMessage.text = result.getOrElse { "Ошибка экспорта. ${it.message.orEmpty()}" }
                 }
             }
         }
@@ -398,7 +646,7 @@ class SettingsActivity : Activity() {
 
     companion object {
         private const val PICK_FOLDER = 201
-        private const val EXPORT_FILE = 202
+        private const val EXPORT_FOLDER = 202
         private const val EXPORT_TEXT = 203
         private const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
