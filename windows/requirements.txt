@@ -1,0 +1,6 @@
+numpy==2.2.6
+wasmtime==42.0.0
+sounddevice==0.5.2
+sherpa-onnx==1.13.8
+sherpa-onnx-core==1.13.8
+pyinstaller==6.16.0

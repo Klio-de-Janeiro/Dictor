@@ -1,0 +1,10 @@
+.venv-build/
+__pycache__/
+*.pyc
+/release/
+/build/
+/dist/
+.gradle/
+.kotlin/
+**/build/
+local.properties
