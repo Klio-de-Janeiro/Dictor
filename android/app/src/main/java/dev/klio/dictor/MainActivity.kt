@@ -27,19 +27,17 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import dev.klio.dictor.DictorColors.accent as ACCENT
 import dev.klio.dictor.DictorColors.background as BG
 import dev.klio.dictor.DictorColors.blue as BLUE
 import dev.klio.dictor.DictorColors.border as BORDER
+import dev.klio.dictor.DictorColors.draft as DRAFT
 import dev.klio.dictor.DictorColors.error as ERROR
-import dev.klio.dictor.DictorColors.ink as INK
+import dev.klio.dictor.DictorColors.inset as INSET
 import dev.klio.dictor.DictorColors.muted as MUTED
 import dev.klio.dictor.DictorColors.panel as PANEL
-import dev.klio.dictor.DictorColors.paper as PAPER
-import dev.klio.dictor.DictorColors.paperBorder as PAPER_BORDER
-import dev.klio.dictor.DictorColors.paperDraft as PAPER_DRAFT
-import dev.klio.dictor.DictorColors.paperLine as PAPER_LINE
-import dev.klio.dictor.DictorColors.paperMuted as PAPER_MUTED
 import dev.klio.dictor.DictorColors.selected as SELECTED
+import dev.klio.dictor.DictorColors.selectedBorder as SELECTED_BORDER
 import dev.klio.dictor.DictorColors.stop as STOP
 import dev.klio.dictor.DictorColors.text as TEXT
 import java.io.File
@@ -106,58 +104,48 @@ class MainActivity : Activity() {
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_launcher)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) })
+            }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(7) })
             addView(label("Dictor", 25, TEXT, true).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(button("Записи и настройки", 13) {
+            addView(button("Записи и настройки", 14) {
                 startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
             }.apply {
                 setPadding(dp(10), 0, dp(10), 0)
                 tintSurface(BG, 8, BORDER)
-            }, LinearLayout.LayoutParams(-2, dp(48)))
+            }, LinearLayout.LayoutParams(-2, dp(54)))
         }
         page.addView(header, centered(440, -2))
 
-        val controls = card(PANEL, BORDER)
+        val controls = card(PANEL, BORDER).apply { gravity = Gravity.CENTER_HORIZONTAL }
         val modes = LinearLayout(this).apply {
-            gravity = Gravity.START
+            gravity = Gravity.CENTER
         }
-        manual = button("Вручную", 15) { select(false) }
-        voice = button("По голосу", 15) { select(true) }
+        manual = button("Вручную", 16) { select(false) }
+        voice = button("По голосу", 16) { select(true) }
         for (mode in listOf(manual, voice)) {
-            mode.setPadding(dp(14), 0, dp(14), 0)
-            modes.addView(mode, LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(4) })
-        }
-        controls.addView(modes, LinearLayout.LayoutParams(-1, -2))
-        controls.addView(View(this).apply { setBackgroundColor(BORDER) },
-            LinearLayout.LayoutParams(-1, dp(1)).apply {
-                topMargin = dp(8)
-                bottomMargin = dp(8)
+            mode.setPadding(dp(7), 0, dp(7), 0)
+            modes.addView(mode, LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                marginStart = dp(4)
+                marginEnd = dp(4)
             })
-
-        val strip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        timer = label("00:00", 44, TEXT).apply {
+        }
+        controls.addView(modes, menuWidth(284, -2))
+        timer = label("00:00", 46, TEXT).apply {
             typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
         }
-        strip.addView(timer, LinearLayout.LayoutParams(0, -2, 1f))
-        action = button("●  Запись", 18, ::toggle).apply {
-            setPadding(dp(14), dp(7), dp(14), dp(7))
-            minimumHeight = dp(52)
-        }
-        strip.addView(action, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
-        controls.addView(strip, LinearLayout.LayoutParams(-1, -2))
+        controls.addView(timer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         status = label("Готов", 14, MUTED).apply {
-            gravity = Gravity.START
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        controls.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        controls.addView(status, LinearLayout.LayoutParams(-1, -2))
+        action = button("●  Запись", 24, ::toggle)
+        controls.addView(action, menuWidth(244, dp(68)).apply { topMargin = dp(10) })
         page.addView(controls, centered(440, -2, 10))
 
-        val transcriptCard = card(PAPER, PAPER)
+        val transcriptCard = card(INSET, BORDER)
         val recognition = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        recognition.addView(label("Расшифровка", 17, INK, true).apply {
+        recognition.addView(label("Расшифровка", 17, TEXT, true).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
         }, LinearLayout.LayoutParams(0, -2, 1f))
         language = Spinner(this).apply {
@@ -166,20 +154,20 @@ class MainActivity : Activity() {
                 transcriptionLanguages.keys.toList()) {
                 override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
                     (super.getView(position, convertView, parent) as TextView).apply {
-                        setTextColor(INK)
-                        textSize = 14f
+                        setTextColor(TEXT)
+                        textSize = 15f
                     }
             }.also {
                 it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
             setSelection(savedInstanceState?.getInt("language") ?: 0)
-            backgroundTintList = ColorStateList.valueOf(PAPER_MUTED)
+            backgroundTintList = ColorStateList.valueOf(ACCENT)
         }
-        recognition.addView(language, LinearLayout.LayoutParams(-2, dp(48)))
+        recognition.addView(language, LinearLayout.LayoutParams(-2, dp(52)))
         transcriptCard.addView(recognition, LinearLayout.LayoutParams(-1, -2))
-        transcriptCard.addView(View(this).apply { setBackgroundColor(PAPER_LINE) },
+        transcriptCard.addView(View(this).apply { setBackgroundColor(BORDER) },
             LinearLayout.LayoutParams(-1, dp(1)))
-        history = label("", 15, INK).apply {
+        history = label("", 16, TEXT).apply {
             gravity = Gravity.START
             setTextIsSelectable(true)
             setPadding(dp(4), dp(8), dp(4), dp(6))
@@ -198,13 +186,13 @@ class MainActivity : Activity() {
             isFillViewport = true
             addView(history)
         }
-        caption = label("", 14, PAPER_MUTED).apply {
+        caption = label("", 14, MUTED).apply {
             gravity = Gravity.START
             minLines = 2
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(7), dp(5), dp(7), dp(5))
-            background = surface(PAPER_DRAFT, 4)
+            background = surface(DRAFT, 5)
         }
         val transcript = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -213,13 +201,13 @@ class MainActivity : Activity() {
         }
         transcriptCard.addView(transcript, LinearLayout.LayoutParams(-1, -2))
         val textActions = LinearLayout(this)
-        copyText = button("Копировать", 14, ::copyTranscript)
-        saveText = button("Сохранить TXT", 14, ::saveTranscript)
-        copyText.tintSurface(PAPER, 7, PAPER_BORDER)
-        saveText.tintSurface(PAPER, 7, PAPER_BORDER)
+        copyText = button("Копировать", 15, ::copyTranscript)
+        saveText = button("Сохранить TXT", 15, ::saveTranscript)
+        copyText.tintSurface(PANEL, 8, BORDER)
+        saveText.tintSurface(PANEL, 8, BORDER)
         textActions.addView(copyText, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(8) })
         textActions.addView(saveText, LinearLayout.LayoutParams(0, -1, 1f))
-        transcriptCard.addView(textActions, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+        transcriptCard.addView(textActions, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(8) })
         page.addView(transcriptCard, centered(440, -2, 10))
 
         RecordingStore.recoverInBackground(applicationContext) { error ->
@@ -265,6 +253,7 @@ class MainActivity : Activity() {
             if (follow) transcriptScroll.post { transcriptScroll.scrollTo(0, history.height) }
         }
         caption.text = snapshot.draft.ifEmpty { snapshot.hint }
+        caption.setTextColor(if (snapshot.draft.isNotEmpty()) ACCENT else MUTED)
         val hasText = snapshot.confirmed.isNotEmpty() || snapshot.draft.isNotEmpty()
         copyText.isEnabled = hasText
         saveText.isEnabled = hasText
@@ -385,9 +374,9 @@ class MainActivity : Activity() {
         language.isEnabled = manual.isEnabled
         renderTranscript()
         if (action.text.toString() != actionText) action.text = actionText
-        action.tintSurface(color, 8)
-        manual.tintSurface(if (selectedVoice) PANEL else SELECTED, 6)
-        voice.tintSurface(if (selectedVoice) SELECTED else PANEL, 6)
+        action.tintSurface(color, 13, if (busy) ERROR else ACCENT)
+        manual.tintSurface(if (selectedVoice) PANEL else SELECTED, 8, if (selectedVoice) BORDER else SELECTED_BORDER)
+        voice.tintSurface(if (selectedVoice) SELECTED else PANEL, 8, if (selectedVoice) SELECTED_BORDER else BORDER)
         val message = localError ?: if (starting) "Включаю микрофон…" else state.message
         if (status.text.toString() != message) status.text = message
         status.setTextColor(if (localError != null || state.error) ERROR else MUTED)
@@ -404,6 +393,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = dp(top)
         }
+
+    private fun menuWidth(width: Int, height: Int) =
+        LinearLayout.LayoutParams(dp(minOf(width, (resources.configuration.screenWidthDp - 52).coerceAtLeast(1))), height)
 
     private fun card(fill: Int, edge: Int) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

@@ -12,12 +12,13 @@ import tkinter as tk
 from tkinter import ttk
 from uuid import UUID
 
+from hotkey import RecordingHotkey, SHORTCUT
 from preferences import load_preferences, save_preferences
 from recorder import record, WavPart
 from settings_window import SettingsWindow
 from theme import (
-    BG, FONT, INK, LIVE, MUTED, PANEL, PAPER, PAPER_ERROR, RING, TEXT,
-    Surface, button, button_style, configure_theme,
+    ACCENT, BG, FONT, INSET, LIVE, MUTED, PANEL, TEXT,
+    Surface, button, button_style, configure_theme, dark_title_bar,
 )
 from transcription import LANGUAGES, Transcript
 from transcript_view import TranscriptView
@@ -61,62 +62,78 @@ class Dictor:
         window.protocol("WM_DELETE_WINDOW", self.close)
         configure_theme(window)
 
-        page = tk.Frame(window, bg=BG)
-        page.pack(expand=True, fill="both", padx=12, pady=(13, 12))
-        header = tk.Frame(page, bg=BG)
+        self.page = tk.Frame(window, bg=BG)
+        self.page.pack(expand=True, fill="both", padx=12, pady=(13, 12))
+        window.bind("<Configure>", self.fit_page)
+        header = tk.Frame(self.page, bg=BG)
         header.pack(fill="x", pady=(0, 12))
-        logo = resources / "windows" / "assets" / "dictor.png"
-        self.logo = tk.PhotoImage(file=logo).subsample(8, 8)
-        tk.Label(header, image=self.logo, bg=BG, bd=0).pack(side="left", padx=(0, 7))
+        logo = resources / "windows" / "assets" / "dictor-mark.png"
+        self.logo = tk.PhotoImage(file=logo)
+        tk.Label(header, image=self.logo, bg=BG, bd=0).pack(side="left", padx=(0, 8))
         tk.Label(header, text="Dictor", bg=BG, fg=TEXT,
                  font=(FONT, 21, "bold"), bd=0).pack(side="left")
         button(header, "Записи и настройки", self.open_settings).pack(side="right")
 
-        controls_card = Surface(page)
+        controls_card = Surface(self.page)
         controls_card.pack(fill="x")
         controls = controls_card.content
         mode_bar = tk.Frame(controls, bg=PANEL)
-        mode_bar.pack(anchor="w")
+        mode_bar.pack()
+        mode_bar.columnconfigure((0, 1), weight=1, uniform="mode")
         self.modes = [
             button(mode_bar, "Вручную", lambda: self.mode(False), "Mode"),
             button(mode_bar, "По голосу", lambda: self.mode(True), "Mode"),
         ]
-        for mode_button in self.modes:
-            mode_button.pack(side="left", ipadx=8, padx=(0, 4))
+        for index, mode_button in enumerate(self.modes):
+            mode_button.grid(row=0, column=index, sticky="ew", ipadx=8, padx=4)
         self.mode(False)
 
-        tk.Frame(controls, bg=RING, height=1).pack(fill="x", pady=8)
-        strip = tk.Frame(controls, bg=PANEL)
-        strip.pack(fill="x")
-        self.timer = tk.Label(strip, text="00:00", bg=PANEL, fg=TEXT,
-                              font=(FONT, 34), anchor="w", bd=0)
-        self.timer.pack(side="left")
-        self.action = button(strip, "●  Запись", self.toggle, "Record")
-        self.action.pack(side="right", ipadx=5)
+        self.timer = tk.Label(controls, text="00:00", bg=PANEL, fg=TEXT,
+                              font=(FONT, 38), bd=0)
+        self.timer.pack(pady=(4, 0))
         self.status = tk.Label(controls, text="Готов", bg=PANEL, fg=MUTED, width=1,
-                               font=(FONT, 10), anchor="w", justify="left", bd=0)
-        self.status.pack(fill="x", pady=(4, 0))
+                               font=(FONT, 11), justify="center", bd=0)
+        self.status.pack(fill="x")
         self.status.bind("<Configure>", self.wrap_status)
+        self.action = button(controls, "●  Запись", self.toggle, "Record")
+        self.action.configure(width=12)
+        self.action.pack(pady=(9, 0), ipadx=20)
+        self.shortcut_label = tk.Label(controls, text=SHORTCUT, bg=PANEL, fg=ACCENT,
+                                       font=(FONT, 10), bd=0, wraplength=250)
+        self.shortcut_label.pack(pady=(7, 0))
 
-        transcript_card = Surface(page, fill=PAPER, border=PAPER)
+        transcript_card = Surface(self.page, fill=INSET)
         transcript_card.pack(fill="both", expand=True, pady=(10, 0))
         transcription = transcript_card.content
-        line = tk.Frame(transcription, bg=PAPER)
+        line = tk.Frame(transcription, bg=INSET)
         line.pack(fill="x")
-        tk.Label(line, text="Расшифровка", bg=PAPER, fg=INK,
+        tk.Label(line, text="Расшифровка", bg=INSET, fg=TEXT,
                  font=(FONT, 13, "bold"), bd=0).pack(side="left")
         self.language = ttk.Combobox(line, values=tuple(LANGUAGES), state="readonly",
-                                     font=(FONT, 10), width=11, style="Dictor.TCombobox")
+                                     font=(FONT, 11), width=11, style="Dictor.TCombobox")
         self.language.current(0)
         self.language.pack(side="right")
         self.transcript = TranscriptView(transcription)
         self.transcript.pack(fill="both", expand=True, pady=(9, 0))
         window.update_idletasks()
-        height = max(469, window.winfo_reqheight())
-        window.minsize(320, height)
-        window.geometry(f"420x{height}")
+        height = window.winfo_reqheight()
+        window.minsize(max(350, window.winfo_reqwidth()), height)
+        window.geometry(f"500x{height}")
+        dark_title_bar(window)
         self.recover()
         window.after(60, self.poll)
+
+    def fit_page(self, event):
+        if event.widget is self.root:
+            padding = max(12, (event.width - 960) // 2)
+            if self.page.winfo_pixels(self.page.pack_info()["padx"]) != padding:
+                self.page.pack_configure(padx=padding)
+
+    def start_hotkey(self):
+        return RecordingHotkey(
+            lambda: self.messages.put(("hotkey", None)),
+            lambda registered: self.messages.put(("hotkey_status", registered)),
+        )
 
     def wrap_status(self, event):
         width = max(1, event.width - 4)
@@ -138,6 +155,8 @@ class Dictor:
             option.configure(style=button_style("Selected" if index == int(voice) else "Mode"))
 
     def toggle(self):
+        if self.closing or (self.stop is not None and self.stop.is_set()):
+            return
         if self.stop is not None:
             self.stop.set()
             self.action.configure(state="disabled")
@@ -183,7 +202,12 @@ class Dictor:
                 event, message = self.messages.get_nowait()
             except Empty:
                 break
-            if event == "status":
+            if event == "hotkey":
+                self.toggle()
+            elif event == "hotkey_status":
+                if not message:
+                    self.shortcut_label.configure(text=f"{SHORTCUT} занято другой программой", fg=MUTED)
+            elif event == "status":
                 if self.stop is not None and not self.stop.is_set():
                     self.status.configure(text=message)
             elif event == "transcript":
@@ -204,7 +228,7 @@ class Dictor:
                 for button in self.modes:
                     button.configure(state="normal")
                 self.status.configure(text=message, fg=LIVE if event == "error" else MUTED)
-                if self.transcript.snapshot() and self.transcript.hint_color != PAPER_ERROR:
+                if self.transcript.snapshot() and self.transcript.hint_color != LIVE:
                     self.transcript.set_hint("")
                 if self.settings is not None:
                     self.settings.refresh()
@@ -219,8 +243,8 @@ class Dictor:
         if self.stop is None:
             self.root.destroy()
         else:
-            self.closing = True
             self.toggle()
+            self.closing = True
 
 
 def main():
@@ -240,8 +264,12 @@ def main():
             root = tk.Tk()
             if icon.is_file():
                 root.iconbitmap(default=str(icon))
-            Dictor(root, music_folder() / "Dictor", resources, settings_file)
-            root.mainloop()
+            app = Dictor(root, music_folder() / "Dictor", resources, settings_file)
+            hotkey = app.start_hotkey()
+            try:
+                root.mainloop()
+            finally:
+                hotkey.close()
     finally:
         kernel.CloseHandle(mutex)
 

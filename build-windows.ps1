@@ -17,7 +17,7 @@ $bundle = Join-Path $PSScriptRoot 'build\windows\bundle'
     --collect-all sherpa_onnx --collect-binaries wasmtime --add-data "$(Join-Path $PSScriptRoot 'models'):models" `
     --add-data "$(Join-Path $PSScriptRoot 'windows/assets/tinyasr'):windows/assets/tinyasr" `
     --icon $iconFile --add-data "${iconFile}:windows/assets" `
-    --add-data "$(Join-Path $PSScriptRoot 'windows/assets/dictor.png'):windows/assets" windows/dictor.py
+    --add-data "$(Join-Path $PSScriptRoot 'windows/assets/dictor-mark.png'):windows/assets" windows/dictor.py
 if ($LASTEXITCODE) { throw 'Could not build Dictor.exe' }
 
 $app = Join-Path $bundle Dictor

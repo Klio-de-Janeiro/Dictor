@@ -13,7 +13,7 @@ import winsound
 
 from library import export_recording, list_recordings
 from preferences import SileroSettings
-from theme import BG, FONT, INSET, LIVE, MUTED, PANEL, RING, TEXT, button
+from theme import BG, FONT, INSET, LIVE, MUTED, PANEL, RING, TEXT, button, dark_title_bar
 from transcription import transcript_path
 
 
@@ -36,7 +36,7 @@ class SettingsWindow:
         style.configure("Dictor.TNotebook", background=BG, borderwidth=0,
                         bordercolor=RING, lightcolor=RING, darkcolor=RING)
         style.configure("Dictor.TNotebook.Tab", background=PANEL, foreground=TEXT,
-                        padding=(16, 9), bordercolor=RING, lightcolor=RING, darkcolor=RING,
+                        padding=(17, 12), bordercolor=RING, lightcolor=RING, darkcolor=RING,
                         font=(FONT, 10, "bold"))
         style.map("Dictor.TNotebook.Tab", background=[("selected", RING)])
         style.configure("Dictor.Treeview", background=INSET, fieldbackground=INSET,
@@ -51,6 +51,7 @@ class SettingsWindow:
         tabs.pack(fill="both", expand=True, padx=17, pady=17)
         self.build_library(tabs)
         self.build_preferences(tabs)
+        dark_title_bar(self.win)
         self.refresh()
 
     @staticmethod

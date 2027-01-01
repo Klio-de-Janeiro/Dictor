@@ -1,19 +1,18 @@
+import ctypes
+from ctypes import wintypes
 import tkinter as tk
 from tkinter import ttk
 
-BG = "#1a1e27"
-PANEL = "#242a36"
-INSET = "#1d222d"
-RING = "#414c5f"
-TEXT = "#f4f8ff"
-MUTED = "#b5bfd0"
-BLUE = "#2558c9"
+BG = "#070b13"
+PANEL = "#0e1728"
+INSET = "#0b1322"
+RING = "#293f60"
+TEXT = "#eef5ff"
+MUTED = "#a8bedc"
+BLUE = "#1958d8"
+ACCENT = "#7ecaff"
 LIVE = "#ff91a9"
-PAPER = "#f3f6fb"
-PAPER_LINE = "#d5deec"
-INK = "#162641"
-PAPER_MUTED = "#465a78"
-PAPER_ERROR = "#88304a"
+DRAFT = "#111f36"
 FONT = "Bahnschrift"
 
 
@@ -50,20 +49,19 @@ def configure_theme(root):
                              padding=0, sticky="nsew")
 
     for name, fill, edge, hover, pressed, outer, radius, size, padding in (
-        ("Quiet", BG, RING, "#303949", "#242a36", BG, 7, 10, (10, 7)),
-        ("Paper", PAPER, "#a9b9cf", "#e5ecf7", "#d9e3f3", PAPER, 7, 10, (10, 7)),
-        ("Mode", PANEL, PANEL, "#303949", "#222937", PANEL, 6, 11, (7, 6)),
-        ("Selected", "#e5edfc", "#e5edfc", "#d5e4ff", "#c5d8fa", PANEL, 6, 11, (7, 6)),
-        ("Record", BLUE, "#537ee3", "#3267d7", "#1a46a8", PANEL, 8, 14, (13, 10)),
-        ("Stop", "#9d3150", "#ca647f", "#b13e5d", "#812642", PANEL, 8, 14, (13, 10)),
+        ("Quiet", INSET, RING, "#162948", "#0f203a", BG, 9, 11, (12, 10)),
+        ("Panel", PANEL, RING, "#182e50", "#112341", INSET, 9, 11, (12, 10)),
+        ("Mode", PANEL, RING, "#172843", "#132440", PANEL, 8, 12, (10, 9)),
+        ("Selected", "#183c70", "#5798e7", "#204e8c", "#193665", PANEL, 8, 12, (10, 9)),
+        ("Record", BLUE, ACCENT, "#2364e1", "#1645ab", PANEL, 13, 20, (24, 15)),
+        ("Stop", "#943551", LIVE, "#a73859", "#782841", PANEL, 13, 20, (24, 15)),
     ):
-        on_paper = name == "Paper"
-        disabled = (PAPER, PAPER_LINE) if on_paper else (fill, edge) if name == "Selected" else (INSET, RING)
+        disabled = (fill, edge) if name == "Selected" else (INSET, RING)
         border_name = f"Dictor.{name}.border"
         element(border_name, radius, fill, edge, outer, (
             ("disabled", *disabled),
             ("pressed", pressed, edge),
-            ("focus", fill, BLUE if on_paper or name == "Selected" else "#a5c5ff"),
+            ("focus", fill, "#b8e4ff"),
             ("active", hover, edge),
         ))
         style_name = button_style(name)
@@ -72,39 +70,43 @@ def configure_theme(root):
                 ("Button.label", {"sticky": "nsew"})
             ]})
         ]})])
-        foreground = INK if on_paper or name == "Selected" else TEXT
-        style.configure(style_name, background=outer, foreground=foreground,
+        style.configure(style_name, background=outer, foreground=TEXT,
                         font=(FONT, size), padding=padding, anchor="center")
-        style.map(style_name, foreground=[
-            ("disabled", PAPER_MUTED if on_paper or name == "Selected" else MUTED)
-        ])
+        style.map(style_name, foreground=[("disabled", MUTED)])
 
-    style.configure("Dictor.TCombobox", foreground=INK, fieldbackground=PAPER,
-                    background=PAPER, bordercolor="#a9b9cf", lightcolor=PAPER, darkcolor=PAPER,
-                    arrowcolor=INK, insertcolor=INK, padding=3)
-    style.map("Dictor.TCombobox", fieldbackground=[("readonly", PAPER)],
-              foreground=[("disabled", PAPER_MUTED), ("readonly", INK)],
-              selectbackground=[("readonly", PAPER)], selectforeground=[("readonly", INK)])
-    root.option_add("*TCombobox*Listbox.background", PAPER)
-    root.option_add("*TCombobox*Listbox.foreground", INK)
+    style.configure("Dictor.TCombobox", foreground=TEXT, fieldbackground=INSET,
+                    background=INSET, bordercolor=RING, lightcolor=INSET, darkcolor=INSET,
+                    arrowcolor=ACCENT, insertcolor=TEXT, padding=6)
+    style.map("Dictor.TCombobox", fieldbackground=[("readonly", INSET)],
+              foreground=[("disabled", MUTED), ("readonly", TEXT)],
+              bordercolor=[("focus", ACCENT)],
+              selectbackground=[("readonly", INSET)], selectforeground=[("readonly", TEXT)])
+    root.option_add("*TCombobox*Listbox.background", INSET)
+    root.option_add("*TCombobox*Listbox.foreground", TEXT)
     root.option_add("*TCombobox*Listbox.selectBackground", BLUE)
     root.option_add("*TCombobox*Listbox.selectForeground", TEXT)
-    for name, track, thumb, hover in (
-        ("Dictor", INSET, RING, "#6b7c98"),
-        ("Paper", PAPER, "#b2bfd2", "#7187a8"),
-    ):
-        trough = f"{name}.scroll.trough"
-        slider = f"{name}.scroll.thumb"
-        element(trough, 3, track, track, track)
-        element(slider, 3, thumb, thumb, track, (
-            ("disabled", track, track),
-            ("active", hover, hover),
-        ))
-        style.layout(f"{name}.Vertical.TScrollbar", [
-            (trough, {"sticky": "ns", "children": [
-                (slider, {"sticky": "nswe", "expand": True})
-            ]})
-        ])
+    element("Dictor.scroll.trough", 3, INSET, INSET, INSET)
+    element("Dictor.scroll.thumb", 3, "#42638c", "#42638c", INSET, (
+        ("disabled", INSET, INSET),
+        ("active", ACCENT, ACCENT),
+    ))
+    style.layout("Dictor.Vertical.TScrollbar", [
+        ("Dictor.scroll.trough", {"sticky": "ns", "children": [
+            ("Dictor.scroll.thumb", {"sticky": "nswe", "expand": True})
+        ]})
+    ])
+
+
+def dark_title_bar(window):
+    window.update_idletasks()
+    get_ancestor = ctypes.windll.user32.GetAncestor
+    get_ancestor.argtypes = (wintypes.HWND, wintypes.UINT)
+    get_ancestor.restype = wintypes.HWND
+    handle = get_ancestor(window.winfo_id(), 2)  # GA_ROOT
+    enabled = wintypes.BOOL(True)
+    attribute = ctypes.windll.dwmapi.DwmSetWindowAttribute
+    attribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+    attribute(handle, 20, ctypes.byref(enabled), ctypes.sizeof(enabled))  # DWMWA_USE_IMMERSIVE_DARK_MODE
 
 
 def button_style(appearance):

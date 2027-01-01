@@ -9,23 +9,19 @@ import android.widget.Button
 import kotlin.math.roundToInt
 
 internal object DictorColors {
-    val background = Color.rgb(26, 30, 39)
-    val panel = Color.rgb(36, 42, 54)
-    val inset = Color.rgb(29, 34, 45)
-    val border = Color.rgb(65, 76, 95)
-    val text = Color.rgb(244, 248, 255)
-    val muted = Color.rgb(181, 191, 208)
-    val blue = Color.rgb(37, 88, 201)
-    val blueLight = Color.rgb(145, 183, 255)
-    val selected = Color.rgb(229, 237, 252)
-    val stop = Color.rgb(157, 49, 80)
+    val background = Color.rgb(7, 11, 19)
+    val panel = Color.rgb(14, 23, 40)
+    val inset = Color.rgb(11, 19, 34)
+    val border = Color.rgb(41, 63, 96)
+    val text = Color.rgb(238, 245, 255)
+    val muted = Color.rgb(168, 190, 220)
+    val blue = Color.rgb(25, 88, 216)
+    val accent = Color.rgb(126, 202, 255)
+    val selected = Color.rgb(24, 60, 112)
+    val selectedBorder = Color.rgb(87, 152, 231)
+    val stop = Color.rgb(148, 53, 81)
     val error = Color.rgb(255, 145, 169)
-    val paper = Color.rgb(243, 246, 251)
-    val paperBorder = Color.rgb(169, 185, 207)
-    val paperLine = Color.rgb(213, 222, 236)
-    val paperDraft = Color.rgb(232, 238, 248)
-    val paperMuted = Color.rgb(70, 90, 120)
-    val ink = Color.rgb(22, 38, 65)
+    val draft = Color.rgb(17, 31, 54)
 }
 
 internal fun Context.dp(value: Int): Int = (resources.displayMetrics.density * value).roundToInt()
@@ -42,18 +38,14 @@ internal fun Button.tintSurface(fill: Int, radius: Int, edge: Int = fill) {
     val disabled = intArrayOf(-android.R.attr.state_enabled)
     val focused = intArrayOf(android.R.attr.state_focused)
     val states = arrayOf(disabled, focused, intArrayOf())
-    val onPaper = fill == DictorColors.paper
     val selected = fill == DictorColors.selected
-    val light = onPaper || selected
-    val disabledFill = if (light) fill else DictorColors.inset
-    val disabledEdge = if (light) DictorColors.paperLine else DictorColors.border
-    val focusEdge = if (light) DictorColors.blue else DictorColors.blueLight
-    val textColor = if (light) DictorColors.ink else DictorColors.text
-    val disabledText = if (light) DictorColors.paperMuted else DictorColors.muted
+    val disabledFill = if (selected) fill else DictorColors.inset
+    val disabledEdge = if (selected) edge else DictorColors.border
+    val focusEdge = Color.rgb(184, 228, 255)
     val shape = context.surface(fill, radius, edge).apply {
         setColor(ColorStateList(states, intArrayOf(disabledFill, fill, fill)))
         setStroke(context.dp(1), ColorStateList(states, intArrayOf(disabledEdge, focusEdge, edge)))
     }
-    background = RippleDrawable(ColorStateList.valueOf(if (light) 0x222558C9 else 0x22FFFFFF), shape, null)
-    setTextColor(ColorStateList(states, intArrayOf(disabledText, textColor, textColor)))
+    background = RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), shape, null)
+    setTextColor(ColorStateList(states, intArrayOf(DictorColors.muted, DictorColors.text, DictorColors.text)))
 }

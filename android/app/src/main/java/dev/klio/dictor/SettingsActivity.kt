@@ -74,7 +74,7 @@ class SettingsActivity : Activity() {
         }
         setContentView(page)
         page.addView(button("‹  Dictor") { finish() },
-            LinearLayout.LayoutParams(-2, dp(48)).apply { bottomMargin = dp(10) })
+            LinearLayout.LayoutParams(-2, dp(54)).apply { bottomMargin = dp(10) })
         val tabs = LinearLayout(this).apply {
             setPadding(dp(4), dp(4), dp(4), dp(4))
             background = surface(INSET, 9)
@@ -382,7 +382,7 @@ class SettingsActivity : Activity() {
         text = title
         textSize = 14f
         isAllCaps = false
-        minHeight = dp(48)
+        minHeight = dp(54)
         stateListAnimator = null
         setPadding(dp(9), 0, dp(9), 0)
         tintSurface(PANEL, 7, BORDER)
@@ -391,7 +391,7 @@ class SettingsActivity : Activity() {
 
     private fun weightedButton(row: LinearLayout, title: String, click: () -> Unit) =
         button(title, click).also {
-            row.addView(it, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            row.addView(it, LinearLayout.LayoutParams(0, dp(54), 1f).apply {
                 if (row.childCount > 0) marginStart = dp(4)
             })
         }
